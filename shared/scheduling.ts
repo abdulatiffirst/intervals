@@ -7,6 +7,8 @@ import { addDays, localDay, localTime, zonedToUtc } from './time.ts'
 export interface SchedulingSettings {
   timezone: string
   defaultReviewTime: string
+  reviewWindowStart: string
+  reviewWindowEnd: string
   maxReviewsPerDay: number
   autoReschedule: boolean
 }
@@ -41,6 +43,13 @@ export function buildLoad(items: readonly ScheduledItem[], completedToday: numbe
   return load
 }
 
+/** Keep automatically generated review times inside the configured daily window. */
+export function automaticReviewTime(s: SchedulingSettings): string {
+  if (s.defaultReviewTime < s.reviewWindowStart) return s.reviewWindowStart
+  if (s.defaultReviewTime > s.reviewWindowEnd) return s.reviewWindowEnd
+  return s.defaultReviewTime
+}
+
 /** Schedules use whole minutes: calendars do not keep seconds. */
 export const wholeMinute = (at: Date) => new Date(Math.floor(at.getTime() / 60_000) * 60_000)
 
@@ -55,7 +64,11 @@ export function firstFreeDay(from: string, load: DayLoad, max: number): string {
 export function placeNewTopic(now: Date, load: DayLoad, s: SchedulingSettings): Date {
   const today = localDay(now, s.timezone)
   const day = firstFreeDay(today, load, s.maxReviewsPerDay)
-  return day === today ? wholeMinute(now) : zonedToUtc(day, s.defaultReviewTime, s.timezone)
+  if (day !== today) return zonedToUtc(day, automaticReviewTime(s), s.timezone)
+  const currentTime = localTime(now, s.timezone)
+  if (currentTime < s.reviewWindowStart) return zonedToUtc(today, s.reviewWindowStart, s.timezone)
+  if (currentTime > s.reviewWindowEnd) return zonedToUtc(addDays(today, 1), automaticReviewTime(s), s.timezone)
+  return wholeMinute(now)
 }
 
 /** After a review: the FSRS day, or the next free day after it. */
@@ -64,7 +77,7 @@ export function placeAfterReview(reviewedAt: Date, intervalDays: number, now: Da
   const ideal = addDays(localDay(reviewedAt, s.timezone), intervalDays)
   // An offline review can arrive after its own next date has passed.
   const from = ideal < today ? today : ideal
-  return zonedToUtc(firstFreeDay(from, load, s.maxReviewsPerDay), s.defaultReviewTime, s.timezone)
+  return zonedToUtc(firstFreeDay(from, load, s.maxReviewsPerDay), automaticReviewTime(s), s.timezone)
 }
 
 /** Keep the requested wall-clock time and move to the first free day on or after `from`. */
@@ -110,7 +123,8 @@ export function planMaintenance(items: readonly ScheduledItem[], completedToday:
   const place = (item: ScheduledItem, from: string, time: string, source: Move['source']) => {
     const day = firstFreeDay(from, load, max)
     load.set(day, (load.get(day) ?? 0) + 1)
-    moves.push({ topicId: item.topicId, nextReviewAt: zonedToUtc(day, time, timezone), source })
+    const scheduledTime = item.isManual ? time : automaticReviewTime(s)
+    moves.push({ topicId: item.topicId, nextReviewAt: zonedToUtc(day, scheduledTime, timezone), source })
   }
 
   if (s.autoReschedule) {
