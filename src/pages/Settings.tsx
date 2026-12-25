@@ -42,6 +42,8 @@ export default function Settings() {
           <p className="text-sm text-faint">{t('s_weights')}</p>
         </Group>
         <Group title={t('s_schedule')}>
+          <Field label={t('s_windowStart')} help={t('s_windowHelp')}>{(p) => <TimeInput {...p} value={s.reviewWindowStart} onSave={(v) => save({ reviewWindowStart: v })} />}</Field>
+          <Field label={t('s_windowEnd')} help={t('s_windowHelp')}>{(p) => <TimeInput {...p} value={s.reviewWindowEnd} onSave={(v) => save({ reviewWindowEnd: v })} />}</Field>
           <Field label={t('s_time')} help={t('s_timeHelp')}>{(p) => <TimeInput {...p} value={s.defaultReviewTime} onSave={(v) => save({ defaultReviewTime: v })} />}</Field>
           <Field label={t('s_tz')} help={t('s_tzHelp')}>{(p) => <select {...p} className="field sm:!w-80" value={s.timezone} onChange={(e) => void save({ timezone: e.target.value }).catch(() => undefined)}>{zones.map((z) => <option key={z}>{z}</option>)}</select>}</Field>
           <Switch label={t('s_auto')} help={t('s_autoHelp')} checked={s.autoReschedule} onChange={(v) => void save({ autoReschedule: v }).catch(() => undefined)} />
