@@ -70,6 +70,8 @@ export const settingsUpdate = z.strictObject({
   desiredRetention: z.number().min(0.7).max(0.97).optional(),
   maximumIntervalDays: z.number().int().min(1).max(36_500).optional(),
   defaultReviewTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM').optional(),
+  reviewWindowStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM').optional(),
+  reviewWindowEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM').optional(),
   timezone: z.string().refine(isValidTimezone, 'Unknown timezone').optional(),
   autoReschedule: z.boolean().optional(),
   theme: z.enum(['dark', 'light']).optional(),
