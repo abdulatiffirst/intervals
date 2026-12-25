@@ -9,6 +9,7 @@ const client = await connect()
 let failed = false
 const check = (ok: boolean, text: string, hint = '') => { console.log(`  ${ok ? 'OK  ' : 'FAIL'}  ${text}${ok || !hint ? '' : `\n        ${hint}`}`); failed ||= !ok }
 try {
+  if (!process.env.DATABASE_CA_CERT?.trim()) console.log('  Note  The connection is encrypted, but the server certificate is not checked. Set DATABASE_CA_CERT to check it.')
   await client.query('begin read only')
   const { rows: tables } = await client.query<{ relname: string; relrowsecurity: boolean }>(
     `select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'intervals' and c.relkind = 'r'`)
