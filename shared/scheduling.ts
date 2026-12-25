@@ -123,7 +123,9 @@ export function planMaintenance(items: readonly ScheduledItem[], completedToday:
   const place = (item: ScheduledItem, from: string, time: string, source: Move['source']) => {
     const day = firstFreeDay(from, load, max)
     load.set(day, (load.get(day) ?? 0) + 1)
-    const scheduledTime = item.isManual ? time : automaticReviewTime(s)
+    const scheduledTime = item.isManual || (time >= s.reviewWindowStart && time <= s.reviewWindowEnd)
+      ? time
+      : time < s.reviewWindowStart ? s.reviewWindowStart : s.reviewWindowEnd
     moves.push({ topicId: item.topicId, nextReviewAt: zonedToUtc(day, scheduledTime, timezone), source })
   }
 
