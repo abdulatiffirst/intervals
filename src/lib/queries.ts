@@ -41,7 +41,7 @@ export const useMcp = () => useQuery({ queryKey: ['mcp'], queryFn: () => api<Mcp
 export const useSettingsQuery = () => useQuery({ queryKey: ['settings'], queryFn: () => api<Settings>('GET', '/settings') })
 
 export const DEFAULTS: Settings = {
-  defaultReviewDuration: 20, maxReviewsPerDay: 10, desiredRetention: 0.9, maximumIntervalDays: 36_500, defaultReviewTime: '09:00',
+  defaultReviewDuration: 20, maxReviewsPerDay: 10, desiredRetention: 0.9, maximumIntervalDays: 36_500, defaultReviewTime: '09:00', reviewWindowStart: '09:00', reviewWindowEnd: '21:00',
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', timezoneConfirmed: false, autoReschedule: true, theme: 'dark', language: 'en',
 }
 export const useSettings = (): Settings => useSettingsQuery().data ?? DEFAULTS
