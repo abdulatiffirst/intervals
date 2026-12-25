@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildLoad, placeAfterReview, placeNewTopic, planMaintenance, type ScheduledItem, type SchedulingSettings } from '../../shared/scheduling.ts'
 import { localDay, localTime } from '../../shared/time.ts'
 
-const s: SchedulingSettings = { timezone: 'Asia/Dushanbe', defaultReviewTime: '09:00', maxReviewsPerDay: 2, autoReschedule: true }
+const s: SchedulingSettings = { timezone: 'Asia/Dushanbe', defaultReviewTime: '09:00', reviewWindowStart: '09:00', reviewWindowEnd: '21:00', maxReviewsPerDay: 2, autoReschedule: true }
 const now = new Date('2026-03-02T08:00:30Z') // 13:00 in Dushanbe
 const item = (topicId: string, iso: string, isManual = false): ScheduledItem => ({ topicId, nextReviewAt: new Date(iso), isManual })
 const apply = (items: ScheduledItem[], moves: { topicId: string; nextReviewAt: Date }[]) =>
@@ -12,6 +12,14 @@ const perDay = (items: ScheduledItem[]) => buildLoad(items, 0, now, s.timezone)
 describe('placing', () => {
   it('schedules a new topic immediately while today has room', () => {
     expect(placeNewTopic(now, new Map(), s).toISOString()).toBe('2026-03-02T08:00:00.000Z')
+  })
+  it('does not schedule a new topic before the review window opens', () => {
+    const early = new Date('2026-03-02T01:00:00Z') // 06:00 in Dushanbe
+    expect(placeNewTopic(early, new Map(), s).toISOString()).toBe('2026-03-02T04:00:00.000Z')
+  })
+  it('moves a new topic to the next day after the review window ends', () => {
+    const late = new Date('2026-03-02T17:00:00Z') // 22:00 in Dushanbe
+    expect(placeNewTopic(late, new Map(), s).toISOString()).toBe('2026-03-03T04:00:00.000Z')
   })
   it('uses the first free day at the default time once today is full', () => {
     const load = new Map([['2026-03-02', 2], ['2026-03-03', 2], ['2026-03-04', 1]])
