@@ -29,6 +29,10 @@ test('every setting is saved and has its effect', async ({ page, api, addTopic }
   await expect.poll(async () => (await settings()).maximumIntervalDays).toBe(4)
   expect((await api('GET', `/topics/${one.id}/preview`)).body[4]).toBeLessThanOrEqual(4)
 
+  await set('Review window starts', '10:00')
+  await expect.poll(async () => (await settings()).reviewWindowStart).toBe('10:00')
+  await set('Review window ends', '20:00')
+  await expect.poll(async () => (await settings()).reviewWindowEnd).toBe('20:00')
   await set('Default review time', '18:30')
   await expect.poll(async () => (await settings()).defaultReviewTime).toBe('18:30')
   const reviewed = (await api('POST', '/reviews', { operationId: crypto.randomUUID(), topicId: one.id, grade: 4 })).body.topic as Topic
