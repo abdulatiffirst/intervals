@@ -108,6 +108,8 @@ test('a change the server refuses later is kept and can be saved again or discar
 
 test.describe('with its own server', () => {
   test.use({ signedIn: false })
+  // Each of these tests unpacks a second database, thousands of small files, which is slow on a busy PC.
+  test.describe.configure({ timeout: 120_000 })
   /** A server that a test may stop, change and start again. It serves a copy of the build. */
   async function own() {
     const dir = mkdtempSync(join(tmpdir(), 'intervals-e2e-'))
