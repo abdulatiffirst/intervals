@@ -7,6 +7,8 @@ export interface Settings {
   desiredRetention: number
   maximumIntervalDays: number
   defaultReviewTime: string
+  reviewWindowStart: string
+  reviewWindowEnd: string
   timezone: string
   timezoneConfirmed: boolean
   autoReschedule: boolean
