@@ -57,7 +57,8 @@ create table intervals.sync_logs (
   created_at timestamptz not null default now(),
   level      text not null check (level in ('info', 'warning', 'error')),
   event      text not null,
-  message    text not null,
+  -- Title, date or error. The app turns them into a sentence in your language.
+  details    jsonb not null default '{}' check (jsonb_typeof(details) = 'object'),
   topic_id   uuid references intervals.topics (id) on delete set null
 );
 create index sync_logs_time_idx on intervals.sync_logs (created_at desc);

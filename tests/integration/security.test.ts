@@ -76,6 +76,14 @@ describe('HTTP access', () => {
     expect(config).not.toContain('sb_secret_hidden')
     expect((await app.request('/api/topics')).status).toBe(503)
   })
+  it('says so when the database cannot be reached', async () => {
+    for (const error of [new Error('timeout exceeded when trying to connect'), Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }), Object.assign(new Error('password'), { code: '28P01' })]) {
+      const down = { asUser: () => Promise.reject(error), asServer: () => Promise.reject(error), close: async () => {} }
+      const app = createApp({ env: s.env, db: down, verify: async () => OWNER, localToken: null, background: () => {} })
+      const r = await app.request('/api/topics', { headers: { host: 'localhost', authorization: 'Bearer x' } })
+      expect([r.status, ((await r.json()) as any).error.code]).toEqual([503, 'database_unavailable'])
+    }
+  })
   it('treats input as data', async () => {
     const title = `'; drop table intervals.topics; -- <script>alert(1)</script>`
     expect((await s.call('POST', '/api/topics', { title })).body.title).toBe(title)

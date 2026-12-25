@@ -116,7 +116,10 @@ export interface GoogleStatus {
   redirectUri: string
 }
 
-export interface SyncLog { id: number; createdAt: string; level: 'info' | 'warning' | 'error'; event: string; message: string }
+export type SyncEvent = 'calendar_created' | 'reconnected' | 'disconnected' | 'event_moved' | 'event_placed' | 'event_deleted' | 'conflict'
+  | 'full_resync' | 'push_failed' | 'sync_failed' | 'webhook'
+export interface SyncDetails { title?: string; at?: string; name?: string; error?: string }
+export interface SyncLog { id: number; createdAt: string; level: 'info' | 'warning' | 'error'; event: SyncEvent; details: SyncDetails }
 
 export interface McpStatus {
   endpoint: string

@@ -46,8 +46,6 @@ export function previewReview(ctx: Ctx, topicId: string): Promise<Record<Grade, 
   return ctx.db.asUser(ctx.userId, async (sql) => previewGrades(await readCard(sql, topicId), ctx.now(), fsrsOf(await readSettings(sql))))
 }
 
-const CLOCK_SKEW_MS = 5 * 60_000
-
 /**
  * Record one review: memory state, history and next date change together in a
  * single transaction, or not at all. The operation id makes a retry harmless.
@@ -69,9 +67,9 @@ export function submitReview(ctx: Ctx, input: z.output<typeof reviewSubmit>, sou
     if (topic.archivedAt) throw new AppError(409, 'archived', 'This topic is archived. Restore it before reviewing.')
     const before = await readCard(sql, input.topicId)
 
-    let at = input.reviewedAt ? new Date(input.reviewedAt) : now
-    if (at.getTime() > now.getTime() + CLOCK_SKEW_MS) throw new AppError(422, 'future_review', 'A review cannot take place in the future.')
-    if (at > now) at = now
+    // A device clock that runs ahead must not block a review: it cannot have happened after it arrived here.
+    const claimed = input.reviewedAt ? new Date(input.reviewedAt) : now
+    const at = claimed > now ? now : claimed
     if ((input.expectedReps !== undefined && input.expectedReps !== before.reps) ||
         (before.lastReviewAt && at < new Date(before.lastReviewAt))) {
       throw new AppError(409, 'already_reviewed', 'This topic was already reviewed somewhere else after you opened it.', { reps: before.reps })

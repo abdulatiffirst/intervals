@@ -13,6 +13,8 @@ import type { McpStatus } from '../../shared/types.ts'
 export const SCOPE = 'intervals'
 const ACCESS_SECONDS = 3600
 const REFRESH_SECONDS = 90 * 86_400
+/** Anyone may register a client, so only this many without an approved connection are kept. */
+export const MAX_UNUSED_CLIENTS = 200
 /** A client whose network dropped the answer may repeat a refresh for this long. */
 const REUSE_GRACE_SECONDS = 30
 
@@ -77,8 +79,13 @@ export async function registerClient(db: Database, body: unknown) {
   const { client_name: name = 'Unnamed assistant', redirect_uris: uris, token_endpoint_auth_method: method } = parsed.data
   const clientId = `iv_client_${randomToken(16)}`
   const secret = method === 'none' ? null : randomToken()
-  await db.asServer((sql) => sql.query('insert into mcp_clients (client_id, client_name, redirect_uris, secret_hash) values ($1, $2, $3::jsonb, $4)',
-    [clientId, name, JSON.stringify(uris), secret && sha256(secret)]))
+  await db.asServer(async (sql) => {
+    await sql.query('insert into mcp_clients (client_id, client_name, redirect_uris, secret_hash) values ($1, $2, $3::jsonb, $4)',
+      [clientId, name, JSON.stringify(uris), secret && sha256(secret)])
+    await sql.query(`delete from mcp_clients where client_id in (
+      select c.client_id from mcp_clients c where not exists (select 1 from mcp_grants g where g.client_id = c.client_id)
+      order by c.created_at desc, c.client_id = $1 desc offset $2)`, [clientId, MAX_UNUSED_CLIENTS])
+  })
   return {
     client_id: clientId, client_name: name, redirect_uris: uris, token_endpoint_auth_method: method,
     grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], scope: `${SCOPE} offline_access`,

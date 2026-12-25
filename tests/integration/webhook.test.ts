@@ -3,7 +3,6 @@ import { FakeGoogle } from '../fake-google.ts'
 import { setup } from '../helpers.ts'
 
 it('subscribes on a public address and syncs when Google calls', async () => {
-  let token = ''; let channel = ''
   const g = new FakeGoogle(() => s.time.at)
   const s = await setup({ google: true, appUrl: 'https://intervals.example', fetch: ((...a: Parameters<typeof fetch>) => g.fetch(...a)) as typeof fetch })
   const start = await s.call('POST', '/api/google/connect')
@@ -11,7 +10,7 @@ it('subscribes on a public address and syncs when Google calls', async () => {
   await s.call('GET', `/api/google/callback?code=c&state=${new URL(start.body.url).searchParams.get('state')}`, undefined, { cookie: start.headers.get('set-cookie')!.split(';')[0]! })
   await s.settle()
   const watch = g.requests.find((r) => r.path.endsWith('/watch'))!
-  ;({ token, id: channel } = watch.body)
+  const { token, id: channel } = watch.body as { token: string; id: string }
   expect(watch.body.address).toBe('https://intervals.example/api/google/webhook')
   const t = (await s.call('POST', '/api/topics', { title: 'A' })).body
   await s.settle()

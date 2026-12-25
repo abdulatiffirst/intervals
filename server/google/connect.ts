@@ -1,11 +1,11 @@
 /** Connecting and disconnecting Google Calendar. */
-import type { GoogleStatus, SyncLog } from '../../shared/types.ts'
+import type { GoogleStatus, Settings, SyncLog } from '../../shared/types.ts'
 import type { Database } from '../db/database.ts'
 import type { Env } from '../env.ts'
 import { decrypt, encrypt, randomToken, safeEqual, sha256 } from '../crypto.ts'
 import { AppError } from '../errors.ts'
 import { readSettings } from '../services/settings.ts'
-import { desiredEvent } from './event.ts'
+import { calendarDescription, desiredEvent } from './event.ts'
 import { calendarApi, GOOGLE_SCOPES, GoogleError, patchIntegration, readIntegration, tokenRequest, type GoogleDeps } from './client.ts'
 import { log, stopChannel } from './sync.ts'
 
@@ -56,7 +56,7 @@ export async function finishConnect(d: GoogleDeps, params: { code: string; state
     // Same account, calendar still there: pick up exactly where we left off.
     await d.db.asServer(async (sql) => {
       await patchIntegration(sql, { status: 'connected', sync_token: null, last_error: null })
-      await log(sql, 'info', 'reconnected', `Reconnected to the calendar "${previous.calendar_name}".`)
+      await log(sql, 'info', 'reconnected', { name: previous.calendar_name! })
     })
   } else {
     await createCalendar(d, row.user_id)
@@ -92,10 +92,10 @@ export async function createCalendar(d: GoogleDeps, userId: string): Promise<voi
     for (const c of body.items ?? []) names.push(c.summary ?? '', c.summaryOverride ?? '')
     page = body.nextPageToken
   } while (page)
-  const { timezone } = await d.db.asUser(userId, readSettings)
+  const { timezone, language } = await d.db.asUser(userId, readSettings)
   const name = freeCalendarName(names)
   const calendar = await calendarApi<{ id: string }>(d, 'POST', '/calendars', {
-    body: { summary: name, timeZone: timezone, description: 'Review schedule from Intervals. Move an event to reschedule its review.' },
+    body: { summary: name, timeZone: timezone, description: calendarDescription(language) },
   })
   await d.db.asServer(async (sql) => {
     await sql.query('delete from calendar_events') // associations with a calendar that is gone or belongs to another account
@@ -103,7 +103,7 @@ export async function createCalendar(d: GoogleDeps, userId: string): Promise<voi
       status: 'connected', calendar_id: calendar.id, calendar_name: name, calendar_timezone: timezone, sync_token: null, last_error: null,
       channel_id: null, channel_token_hash: null, channel_resource: null, channel_expires_at: null,
     })
-    await log(sql, 'info', 'calendar_created', `Created the Google calendar "${name}".`)
+    await log(sql, 'info', 'calendar_created', { name })
   })
 }
 
@@ -123,21 +123,22 @@ export async function disconnect(d: GoogleDeps): Promise<void> {
       status: 'disconnected', refresh_token_enc: null, access_token_enc: null, access_expires_at: null, sync_token: null, last_error: null,
       channel_id: null, channel_token_hash: null, channel_resource: null, channel_expires_at: null,
     })
-    await log(sql, 'info', 'disconnected', 'Google Calendar was disconnected. The calendar and its events were kept.')
+    await log(sql, 'info', 'disconnected')
   })
 }
 
 export async function googleStatus(db: Database, env: Env, userId: string, now: Date): Promise<GoogleStatus> {
   const row = await db.asServer(readIntegration)
   const topics = await db.asUser(userId, (sql) => sql.query<{
-    id: string; title: string; importance: number; minutes: number; category: string | null; next_review_at: Date; synced_hash: string | null; last_error: string | null
-  }>(`select t.id, t.title, t.importance, t.review_duration_minutes as minutes, c.name as category, s.next_review_at, e.synced_hash, e.last_error
+    id: string; title: string; importance: number; minutes: number; category: string | null; next_review_at: Date; synced_hash: string | null; last_error: string | null; language: Settings['language']
+  }>(`select t.id, t.title, t.importance, t.review_duration_minutes as minutes, c.name as category, s.next_review_at, e.synced_hash, e.last_error,
+             (select language from settings) as language
       from topics t join review_schedules s on s.topic_id = t.id left join categories c on c.id = t.category_id
       left join calendar_events e on e.topic_id = t.id where t.archived_at is null`))
   const counts = { synced: 0, pending: 0, error: 0 }
   if (row.status !== 'disconnected') {
     for (const t of topics) {
-      const { hash } = desiredEvent({ id: t.id, title: t.title, importance: t.importance, reviewDurationMinutes: t.minutes, categoryName: t.category, nextReviewAt: t.next_review_at }, env.appUrl)
+      const { hash } = desiredEvent({ id: t.id, title: t.title, importance: t.importance, reviewDurationMinutes: t.minutes, categoryName: t.category, nextReviewAt: t.next_review_at }, env.appUrl, t.language)
       counts[t.synced_hash === hash ? 'synced' : t.last_error ? 'error' : 'pending']++
     }
   }
@@ -150,6 +151,6 @@ export async function googleStatus(db: Database, env: Env, userId: string, now: 
 
 export function syncLogs(db: Database, userId: string): Promise<SyncLog[]> {
   return db.asUser(userId, async (sql) =>
-    (await sql.query<Omit<SyncLog, 'createdAt'> & { created_at: Date }>('select id::int, created_at, level, event, message from sync_logs order by id desc limit 50'))
+    (await sql.query<Omit<SyncLog, 'createdAt'> & { created_at: Date }>('select id::int, created_at, level, event, details from sync_logs order by id desc limit 50'))
       .map(({ created_at, ...rest }) => ({ ...rest, createdAt: created_at.toISOString() })))
 }

@@ -17,7 +17,7 @@ import { maintain } from '../services/schedule.ts'
 import { getSettings, updateSettings } from '../services/settings.ts'
 import { getStats } from '../services/stats.ts'
 import * as topics from '../services/topics.ts'
-import { readIntegration, type GoogleDeps } from '../google/client.ts'
+import { GoogleError, readIntegration, type GoogleDeps } from '../google/client.ts'
 import { createCalendar, disconnect, finishConnect, googleStatus, startConnect, syncLogs } from '../google/connect.ts'
 import { syncCalendar, type SyncResult } from '../google/sync.ts'
 import * as oauth from '../mcp/oauth.ts'
@@ -92,7 +92,9 @@ export function createApp(deps: AppDeps) {
     console.error(`${c.req.method} ${c.req.path} failed:`, error)
     const code = (error as { code?: string }).code
     if (code === '3F000' || code === '42P01') return c.json({ error: { code: 'not_migrated', message: 'The database tables do not exist yet. Run: npm run db:migrate' } }, 503)
-    if (code && /^(ECONN|ENOTFOUND|ETIMEDOUT|28P01|28000|XX000)/.test(code)) return c.json({ error: { code: 'database_unavailable', message: 'The database could not be reached. Check DATABASE_URL.' } }, 503)
+    if (error instanceof GoogleError) return c.json({ error: { code: 'google', message: error.message } }, 502)
+    // pg reports a connection timeout without a code.
+    if (/^(ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|28P01|28000|XX000)/.test(code ?? '') || /timeout exceeded when trying to connect|Connection terminated/.test((error as Error).message)) return c.json({ error: { code: 'database_unavailable', message: 'The database could not be reached. Check DATABASE_URL.' } }, 503)
     return c.json({ error: { code: 'internal', message: 'Something went wrong on the server.' } }, 500)
   })
   app.notFound((c) => c.json({ error: { code: 'not_found', message: 'There is nothing at this address.' } }, 404))

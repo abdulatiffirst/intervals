@@ -5,6 +5,7 @@ import { serve } from '@hono/node-server'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js'
+import { MAX_UNUSED_CLIENTS, registerClient } from '../../server/mcp/oauth.ts'
 import { setup, TOKEN, type Setup } from '../helpers.ts'
 
 /** Real HTTP and the official MCP client, including its own OAuth implementation. */
@@ -19,7 +20,7 @@ beforeAll(async () => {
   await new Promise((r) => probe.close(r))
   base = `http://localhost:${port}`
   s = await setup({ appUrl: base })
-  server = serve({ fetch: s.app.fetch, port, hostname: 'localhost' })
+  server = serve({ fetch: s.app.fetch, port, hostname: 'localhost', serverOptions: { keepAliveTimeout: 60_000 } })
   await new Promise((r) => server.once('listening', r))
 })
 afterAll(async () => { server.close(); await s.close() })
@@ -79,6 +80,18 @@ describe('authorization', () => {
     expect(saved.tokens).toMatchObject({ token_type: 'Bearer', expires_in: 3600 })
     const stored = JSON.stringify((await s.db.raw.query('select * from intervals.mcp_tokens')).rows)
     expect(stored).not.toContain(saved.tokens.access_token)
+  })
+  it('keeps a limited number of registrations, but never drops a connected one', async () => {
+    const { client, saved } = await connect()
+    const kept = async () => (await s.db.raw.query<any>('select client_id from intervals.mcp_clients')).rows.map((r) => r.client_id as string)
+    let last = ''
+    for (let i = 0; i < MAX_UNUSED_CLIENTS + 5; i++) last = (await registerClient(s.db, { redirect_uris: [redirect] })).client_id
+    const ids = await kept()
+    expect(ids).toContain(saved.client.client_id)
+    expect(ids).toContain(last)
+    const unused = (await s.db.raw.query<any>('select count(*)::int as n from intervals.mcp_clients c where not exists (select 1 from intervals.mcp_grants g where g.client_id = c.client_id)')).rows[0].n
+    expect(unused).toBe(MAX_UNUSED_CLIENTS)
+    expect((await client.listTools()).tools.length).toBeGreaterThan(20)
   })
   it('sends a refusal back to the client', async () => {
     const { p, saved } = provider()

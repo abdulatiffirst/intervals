@@ -9,3 +9,6 @@ export function topicStatus(topic: Pick<Topic, 'archivedAt' | 'schedule'>, now: 
   const today = localDay(now, timezone)
   return day < today ? 'overdue' : day === today ? 'today' : 'upcoming'
 }
+
+/** Soonest first; topics planned for the same minute in the order in which they were created. */
+export const byNextReview = (a: Topic, b: Topic) => a.schedule.nextReviewAt.localeCompare(b.schedule.nextReviewAt) || a.createdAt.localeCompare(b.createdAt)

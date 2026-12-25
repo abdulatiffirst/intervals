@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { EventSync, Memory, ScheduleSource, Topic } from '../../shared/types.ts'
+import type { EventSync, Memory, ScheduleSource, Settings, Topic } from '../../shared/types.ts'
 import type { topicCreate, topicUpdate } from '../../shared/schemas.ts'
 import { ALGORITHM_VERSION, newCard, type StoredCard } from '../../shared/fsrs.ts'
 import { placeNewTopic, placeOnOrAfter } from '../../shared/scheduling.ts'
@@ -20,7 +20,7 @@ interface Row {
   state: number; stability: number; stability_fast: number; difficulty: number; reps: number; lapses: number
   scheduled_days: number; fsrs_due_at: Date; last_review_at: Date | null; algorithm_version: string
   next_review_at: Date; is_manual: boolean; source: ScheduleSource
-  connected: boolean; synced_hash: string | null; event_error: string | null
+  connected: boolean; synced_hash: string | null; event_error: string | null; language: Settings['language']
 }
 
 export async function readTopics(sql: Sql, appUrl: string, ids?: string[]): Promise<Topic[]> {
@@ -34,7 +34,7 @@ export async function readTopics(sql: Sql, appUrl: string, ids?: string[]): Prom
       f.state, f.stability, f.stability_fast, f.difficulty, f.reps, f.lapses, f.scheduled_days, f.fsrs_due_at,
       f.last_review_at, f.algorithm_version,
       s.next_review_at, s.is_manual, s.source,
-      (select calendar_connected()) as connected, e.synced_hash, e.last_error as event_error
+      (select calendar_connected()) as connected, e.synced_hash, e.last_error as event_error, (select language from settings) as language
     from topics t
     join fsrs_states f on f.topic_id = t.id
     join review_schedules s on s.topic_id = t.id
@@ -48,7 +48,7 @@ export async function readTopics(sql: Sql, appUrl: string, ids?: string[]): Prom
       const wanted = desiredEvent({
         id: r.id, title: r.title, importance: r.importance,
         reviewDurationMinutes: r.review_duration_minutes, categoryName: r.category?.name ?? null, nextReviewAt: r.next_review_at,
-      }, appUrl)
+      }, appUrl, r.language)
       sync = r.synced_hash === wanted.hash ? 'synced' : r.event_error ? 'error' : 'pending'
     }
     return {

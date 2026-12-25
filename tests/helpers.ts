@@ -1,16 +1,18 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { inject } from 'vitest'
 import { openPglite, setLocalOwner, type LocalDatabase } from '../server/db/pglite.ts'
-import { readMigrations } from '../server/db/migrations.ts'
 import { readEnv } from '../server/env.ts'
 import { createApp } from '../server/http/app.ts'
 import { LOCAL_USER_ID, localVerifier } from '../server/http/auth.ts'
 import type { Ctx } from '../server/services/context.ts'
+import { migrations, readTemplate } from './template.ts'
 
 export const OWNER = LOCAL_USER_ID
 export const TOKEN = 'test-owner-token'
 export const APP_URL = 'http://localhost:5173'
-export const migrations = readMigrations(join(import.meta.dirname, '..', 'supabase', 'migrations'))
+
+/** A new database in memory with all migrations applied. */
+export const newDatabase = (folder?: string) => openPglite(folder, migrations, readTemplate(inject('template')))
 
 export interface Clock { at: Date; set(iso: string): void; plusDays(n: number): void }
 export function clock(iso: string): Clock {
@@ -22,7 +24,7 @@ export function clock(iso: string): Clock {
 }
 
 export async function setup(options: { fetch?: typeof fetch; google?: boolean; appUrl?: string; start?: string; db?: LocalDatabase } = {}) {
-  const db: LocalDatabase = options.db ?? (await openPglite(undefined, migrations))
+  const db: LocalDatabase = options.db ?? (await newDatabase())
   await setLocalOwner(db, OWNER)
   const time = clock(options.start ?? '2026-03-02T08:00:00Z') // a Monday
   const appUrl = options.appUrl ?? APP_URL

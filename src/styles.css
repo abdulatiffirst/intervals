@@ -1,0 +1,49 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/golos-text';
+
+@custom-variant light (&:where(.light, .light *));
+
+:root {
+  --c-bg: #141413; --c-panel: #1b1b1a; --c-raised: #252523; --c-line: #30302d; --c-line-strong: #6f6d67;
+  --c-ink: #eeede8; --c-muted: #aeaca4; --c-faint: #8d8b83;
+  --c-solid: #eeede8; --c-on-solid: #161615; --c-danger: #f0808f; --c-warn: #e0a83a; --c-ok: #4dbb91; --c-now: #6ea8f2;
+  --c-again: #d55181; --c-hard: #c98500; --c-good: #199e70; --c-easy: #3987e5;
+  color-scheme: dark;
+}
+.light {
+  --c-bg: #f6f6f4; --c-panel: #ffffff; --c-raised: #efefec; --c-line: #dededa; --c-line-strong: #85837b;
+  --c-ink: #1a1a18; --c-muted: #56544d; --c-faint: #6d6b63;
+  --c-solid: #1f1f1d; --c-on-solid: #ffffff; --c-danger: #b3263a; --c-warn: #8a5a00; --c-ok: #0b7a53; --c-now: #1d62b8;
+  --c-again: #e34948; --c-hard: #eda100; --c-good: #1baf7a; --c-easy: #2a78d6;
+  color-scheme: light;
+}
+@theme inline {
+  --font-sans: 'Golos Text Variable', system-ui, sans-serif;
+  --color-bg: var(--c-bg); --color-panel: var(--c-panel); --color-raised: var(--c-raised);
+  --color-line: var(--c-line); --color-line-strong: var(--c-line-strong);
+  --color-ink: var(--c-ink); --color-muted: var(--c-muted); --color-faint: var(--c-faint);
+  --color-solid: var(--c-solid); --color-on-solid: var(--c-on-solid);
+  --color-danger: var(--c-danger); --color-warn: var(--c-warn); --color-ok: var(--c-ok); --color-now: var(--c-now);
+  --color-again: var(--c-again); --color-hard: var(--c-hard); --color-good: var(--c-good); --color-easy: var(--c-easy);
+}
+@layer base {
+  html { background: var(--c-bg); -webkit-text-size-adjust: 100%; }
+  body { @apply bg-bg text-ink font-sans text-[15px] leading-normal antialiased; overscroll-behavior-y: none; }
+  button, [role='button'], summary { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--c-now); outline-offset: 2px; }
+  h1, h2, h3 { text-wrap: balance; font-weight: 600; }
+  ::selection { background: color-mix(in srgb, var(--c-now) 35%, transparent); }
+}
+@utility field {
+  @apply w-full rounded-md border border-line-strong/60 bg-bg px-3 py-2 text-ink placeholder:text-faint;
+  min-height: 42px;
+  font-size: 16px; /* smaller text makes iOS zoom in on focus */
+  @media (min-width: 768px) { font-size: 15px; }
+}
+@utility tnum { font-variant-numeric: tabular-nums; }
+@utility safe-top { padding-top: env(safe-area-inset-top); }
+@utility safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+@utility safe-x { padding-left: max(1rem, env(safe-area-inset-left)); padding-right: max(1rem, env(safe-area-inset-right)); }
+dialog::backdrop { background: rgb(0 0 0 / 0.55); }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

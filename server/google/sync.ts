@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { Sql } from '../db/database.ts'
+import type { Settings, SyncDetails, SyncEvent, SyncLog } from '../../shared/types.ts'
 import { localTime, zonedToUtc } from '../../shared/time.ts'
 import { readSettings } from '../services/settings.ts'
 import { moveToAnotherDay, reschedule } from '../services/schedule.ts'
@@ -29,8 +30,8 @@ const LEASE_SECONDS = 90
 const BUDGET_MS = 40_000
 const newEventId = () => `iv${randomUUID().replaceAll('-', '')}` // allowed alphabet: a-v and 0-9
 
-export async function log(sql: Sql, level: 'info' | 'warning' | 'error', event: string, message: string, topicId: string | null = null): Promise<void> {
-  await sql.query('insert into sync_logs (level, event, message, topic_id) values ($1, $2, $3, $4::uuid)', [level, event, message.slice(0, 1000), topicId])
+export async function log(sql: Sql, level: SyncLog['level'], event: SyncEvent, details: SyncDetails = {}, topicId: string | null = null): Promise<void> {
+  await sql.query('insert into sync_logs (level, event, details, topic_id) values ($1, $2, $3::jsonb, $4::uuid)', [level, event, JSON.stringify(details), topicId])
 }
 
 async function takeLease(d: GoogleDeps): Promise<string | null> {
@@ -72,7 +73,7 @@ export async function syncCalendar(d: GoogleDeps, userId: string): Promise<SyncR
         await patchIntegration(sql, { status: 'calendar_missing', sync_token: null })
       }
       await patchIntegration(sql, { last_error: result.error })
-      await log(sql, 'error', 'sync_failed', result.error!)
+      await log(sql, 'error', 'sync_failed', { error: result.error! })
     })
   } finally {
     await d.db.asServer((sql) => sql.query('update google_integration set lease_until = null, lease_id = null where lease_id = $1::uuid', [lease]))
@@ -102,7 +103,7 @@ async function pull(d: GoogleDeps, userId: string): Promise<number> {
         full = true; page = undefined; seen.clear()
         await d.db.asServer(async (sql) => {
           await patchIntegration(sql, { sync_token: null })
-          await log(sql, 'warning', 'full_resync', 'Google expired the sync token. Reading the whole calendar again.')
+          await log(sql, 'warning', 'full_resync')
         })
         continue
       }
@@ -149,7 +150,7 @@ async function applyRemote(sql: Sql, d: GoogleDeps, event: GoogleEvent): Promise
     await sql.query(
       `update calendar_events set google_event_id = $2, created_remotely = false, etag = null, synced_start_at = null,
          synced_hash = null, attempts = 0, last_error = null where id = $1::uuid`, [row.id, newEventId()])
-    await log(sql, 'info', 'event_deleted', `"${row.title}" was deleted in Google Calendar and moved to ${at.toISOString()}.`, row.topic_id)
+    await log(sql, 'info', 'event_deleted', { title: row.title!, at: at.toISOString() }, row.topic_id)
     return true
   }
 
@@ -172,15 +173,14 @@ async function applyRemote(sql: Sql, d: GoogleDeps, event: GoogleEvent): Promise
   const automatic = ['missed', 'capacity', 'event_deleted'].includes(row.source!)
   if (changedHere && !automatic && event.updated && row.changed_at! > new Date(event.updated)) {
     await accept()
-    await log(sql, 'warning', 'conflict', `"${row.title}" was changed in both places. The later change, made in Intervals, was kept.`, row.topic_id)
+    await log(sql, 'warning', 'conflict', { title: row.title! }, row.topic_id)
     return false
   }
   const at = await reschedule(sql, settings, now, row.topic_id, start, 'next', 'google')
   await accept()
-  await log(sql, at.getTime() === start.getTime() ? 'info' : 'warning', 'event_moved',
-    at.getTime() === start.getTime()
-      ? `"${row.title}" was moved in Google Calendar to ${at.toISOString()}.`
-      : `"${row.title}" was moved in Google Calendar to a day that is full or already over. It was placed on ${at.toISOString()}.`, row.topic_id)
+  // The chosen day can be full or already over; then the review is placed on the next free one.
+  const asAsked = at.getTime() === start.getTime()
+  await log(sql, asAsked ? 'info' : 'warning', asAsked ? 'event_moved' : 'event_placed', { title: row.title!, at: at.toISOString() }, row.topic_id)
   return true
 }
 
@@ -188,7 +188,7 @@ async function applyRemote(sql: Sql, d: GoogleDeps, event: GoogleEvent): Promise
 
 interface PushRow {
   id: string; title: string; importance: number; review_duration_minutes: number; category: string | null; next_review_at: Date
-  event_row: string; google_event_id: string; created_remotely: boolean; etag: string | null; synced_hash: string | null
+  event_row: string; google_event_id: string; created_remotely: boolean; etag: string | null; synced_hash: string | null; language: Settings['language']
 }
 
 async function pushAll(d: GoogleDeps, userId: string, deadline: number): Promise<{ pushed: number; failed: number; stale: boolean }> {
@@ -224,7 +224,7 @@ async function pushAll(d: GoogleDeps, userId: string, deadline: number): Promise
     }
     return sql.query<PushRow>(
       `select t.id, t.title, t.importance, t.review_duration_minutes, c.name as category, s.next_review_at,
-              e.id as event_row, e.google_event_id, e.created_remotely, e.etag, e.synced_hash
+              e.id as event_row, e.google_event_id, e.created_remotely, e.etag, e.synced_hash, (select language from settings) as language
        from topics t join review_schedules s on s.topic_id = t.id join calendar_events e on e.topic_id = t.id
        left join categories c on c.id = t.category_id where t.archived_at is null order by s.next_review_at`)
   })
@@ -233,7 +233,7 @@ async function pushAll(d: GoogleDeps, userId: string, deadline: number): Promise
     const wanted = desiredEvent({
       id: row.id, title: row.title, importance: row.importance, reviewDurationMinutes: row.review_duration_minutes,
       categoryName: row.category, nextReviewAt: row.next_review_at,
-    }, d.appUrl)
+    }, d.appUrl, row.language)
     if (row.synced_hash === wanted.hash) continue
     if (Date.now() > deadline) return out // the rest stays pending for the next run
     const body = {
@@ -255,7 +255,7 @@ async function pushAll(d: GoogleDeps, userId: string, deadline: number): Promise
       out.failed++
       await d.db.asUser(userId, async (sql) => {
         await sql.query('update calendar_events set attempts = attempts + 1, last_error = $2 where id = $1::uuid', [row.event_row, error.message.slice(0, 500)])
-        await log(sql, 'error', 'push_failed', `"${row.title}": ${error.message}`, row.id)
+        await log(sql, 'error', 'push_failed', { title: row.title, error: error.message.slice(0, 500) }, row.id)
       })
     }
   }
@@ -304,7 +304,7 @@ async function renewChannel(d: GoogleDeps): Promise<void> {
     if (row.channel_id) await stopChannel(d, row.channel_id, row.channel_resource)
   } catch (error) {
     if (error instanceof GoogleError && error.reason === 'invalid_grant') throw error
-    await d.db.asServer((sql) => log(sql, 'warning', 'webhook', `Google did not accept change notifications: ${(error as Error).message}. Periodic checks continue.`))
+    await d.db.asServer((sql) => log(sql, 'warning', 'webhook', { error: (error as Error).message.slice(0, 500) }))
   }
 }
 

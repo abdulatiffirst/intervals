@@ -27,6 +27,9 @@ export async function applyMigrations(
     if (done.has(m.version)) continue
     await exec('begin')
     try {
+      // Two runs at once: the second waits here and then finds the work done.
+      await query('select pg_advisory_xact_lock(721170, 2)')
+      if ((await query('select 1 from supabase_migrations.schema_migrations where version = $1', [m.version])).length > 0) { await exec('rollback'); continue }
       await exec(m.sql)
       await query('insert into supabase_migrations.schema_migrations (version, name) values ($1, $2)', [m.version, m.name])
       await exec('commit')

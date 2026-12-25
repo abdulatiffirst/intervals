@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { FakeGoogle } from '../fake-google.ts'
-import { openPglite, type LocalDatabase } from '../../server/db/pglite.ts'
-import { migrations, resetDatabase, review, setup, type Setup } from '../helpers.ts'
+import type { LocalDatabase } from '../../server/db/pglite.ts'
+import { newDatabase, resetDatabase, review, setup, type Setup } from '../helpers.ts'
 
 let s: Setup
 let g: FakeGoogle
 let db: LocalDatabase
-beforeAll(async () => { db = await openPglite(undefined, migrations) })
+beforeAll(async () => { db = await newDatabase() })
 afterAll(() => db.close())
 beforeEach(async () => {
   await s?.settle()
@@ -86,6 +86,15 @@ describe('calendar and events', () => {
     expect(e.description).toContain(`/topics/${before.id}`)
     expect((await topic(after.id)).calendar.status).toBe('synced')
     expect(await google()).toMatchObject({ status: 'connected', counts: { synced: 2, pending: 0, error: 0 } })
+  })
+  it('writes the event in the language of the app', async () => {
+    await connect()
+    const t = await create({ title: 'A' })
+    expect(g.eventFor('A').description).toMatch(/^Importance: 3\/5\nReview: /)
+    await s.call('PATCH', '/api/settings', { language: 'ru' }); await s.settle()
+    expect(g.eventFor('A').description).toMatch(/^Важность: 3\/5\nПовторить: /)
+    expect((await topic(t.id)).calendar.status).toBe('synced')
+    expect((await google()).counts).toEqual({ synced: 1, pending: 0, error: 0 })
   })
   it('writes nothing when nothing changed', async () => {
     await connect(); await create({ title: 'A' }); await sync()
@@ -221,7 +230,9 @@ describe('reliability', () => {
     expect(await sync()).toMatchObject({ pulled: 2, error: null })
     expect((await topic(t.id)).schedule.nextReviewAt).toBe('2026-03-21T10:00:00.000Z')
     expect(g.live().map((e) => e.summary).sort()).toEqual(['A', 'B', 'C', 'D'])
-    expect((await s.call('GET', '/api/google/logs')).body.some((l: any) => l.event === 'full_resync')).toBe(true)
+    const logs = (await s.call('GET', '/api/google/logs')).body
+    expect(logs.map((l: any) => l.event)).toContain('full_resync')
+    expect(logs.find((l: any) => l.event === 'event_moved').details).toEqual({ title: 'A', at: '2026-03-21T10:00:00.000Z' })
   })
   it('does not create a second event when the first answer was lost', async () => {
     await connect()
@@ -229,6 +240,15 @@ describe('reliability', () => {
     const t = await create({ title: 'A' })
     g.intercept = null
     await sync()
+    expect(g.live()).toHaveLength(1)
+    expect((await topic(t.id)).calendar.status).toBe('synced')
+  })
+  it('adopts the event at once when only the first answer was lost', async () => {
+    await connect()
+    let lost = false
+    g.intercept = (m, p) => { if (m === 'POST' && p.endsWith('/events') && !lost) { lost = true; return 'lose' } return undefined }
+    const t = await create({ title: 'A' })
+    expect(lost).toBe(true)
     expect(g.live()).toHaveLength(1)
     expect((await topic(t.id)).calendar.status).toBe('synced')
   })

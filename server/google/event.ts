@@ -1,5 +1,20 @@
 /** What a topic's Google event should look like. Used to write it and to tell whether it is up to date. */
 import { createHash } from 'node:crypto'
+import type { Settings } from '../../shared/types.ts'
+
+const TEXT = {
+  en: {
+    category: 'Category', importance: 'Importance', review: 'Review', topic: 'Topic',
+    help: 'Move this event to reschedule the review. Deleting it moves the review to another day.',
+    calendar: 'Review schedule from Intervals. Move an event to reschedule its review.',
+  },
+  ru: {
+    category: 'Категория', importance: 'Важность', review: 'Повторить', topic: 'Тема',
+    help: 'Перенесите событие, чтобы перенести повторение. Если удалить событие, повторение встанет на другой день.',
+    calendar: 'Расписание повторений из Intervals. Перенесите событие, чтобы перенести повторение.',
+  },
+} satisfies Record<Settings['language'], Record<string, string>>
+export const calendarDescription = (language: Settings['language']) => TEXT[language].calendar
 
 export interface EventSource {
   id: string
@@ -18,14 +33,15 @@ export interface DesiredEvent {
   hash: string
 }
 
-export function desiredEvent(t: EventSource, appUrl: string): DesiredEvent {
+export function desiredEvent(t: EventSource, appUrl: string, language: Settings['language']): DesiredEvent {
+  const text = TEXT[language]
   const lines = [
-    t.categoryName ? `Category: ${t.categoryName}` : null,
-    `Importance: ${t.importance}/5`,
-    `Review: ${appUrl}/review/${t.id}`,
-    `Topic: ${appUrl}/topics/${t.id}`,
+    t.categoryName ? `${text.category}: ${t.categoryName}` : null,
+    `${text.importance}: ${t.importance}/5`,
+    `${text.review}: ${appUrl}/review/${t.id}`,
+    `${text.topic}: ${appUrl}/topics/${t.id}`,
     '',
-    'Move this event to reschedule the review. Deleting it moves the review to another day.',
+    text.help,
   ].filter((l) => l !== null)
   const event = {
     summary: t.title,

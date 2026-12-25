@@ -34,11 +34,12 @@ export function readEnv(vars: Vars, homeDir: string): Env {
   let supabase: Env['supabase'] = null
   if (mode === 'supabase') {
     if (!url) problems.push('SUPABASE_URL is missing')
-    else if (!/^https:\/\/[^/]+$/.test(url.replace(/\/$/, ''))) problems.push('SUPABASE_URL must look like https://<project>.supabase.co')
+    // Plain http is accepted only for a Supabase running on this same computer.
+    else if (!/^(https:\/\/[^/]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/.test(url.replace(/\/$/, ''))) problems.push('SUPABASE_URL must look like https://<project>.supabase.co')
     if (!publishableKey) problems.push('SUPABASE_PUBLISHABLE_KEY is missing')
     else if (isPrivilegedKey(publishableKey)) problems.push('SUPABASE_PUBLISHABLE_KEY holds a secret key. Use the publishable (anon) key: this value is sent to the browser')
     if (!databaseUrl) problems.push('DATABASE_URL is missing')
-    else if (!/^postgres(ql)?:\/\//.test(databaseUrl)) problems.push('DATABASE_URL must start with postgresql://')
+    else { const problem = databaseUrlProblem(databaseUrl); if (problem) problems.push(problem) }
     if (url && publishableKey && databaseUrl && problems.length === 0) {
       supabase = {
         url: url.replace(/\/$/, ''), publishableKey, databaseUrl,
@@ -84,6 +85,17 @@ export function readEnv(vars: Vars, homeDir: string): Env {
 
 export function isLoopback(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
+}
+
+function databaseUrlProblem(value: string): string | null {
+  if (!/^postgres(ql)?:\/\//.test(value)) return 'DATABASE_URL must start with postgresql://'
+  if (/\[YOUR[^\]]*PASSWORD\]/i.test(value)) return 'DATABASE_URL still contains the placeholder instead of your database password'
+  try {
+    const url = new URL(value)
+    decodeURIComponent(url.password)
+    if (url.hostname && url.username && !url.hash) return null
+  } catch { /* the usual reason is an unencoded password */ }
+  return 'DATABASE_URL is not a valid address. Special characters in the password must be percent-encoded, for example # as %23 and / as %2F'
 }
 
 function isPrivilegedKey(key: string): boolean {

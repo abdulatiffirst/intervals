@@ -154,7 +154,11 @@ describe('reviews', () => {
     const r = (await s.call('POST', '/api/reviews', review(t.id, 3, { reviewedAt: '2026-03-03T10:00:00Z', offline: true }))).body
     expect(r.review).toMatchObject({ reviewedAt: '2026-03-03T10:00:00.000Z', source: 'offline' })
     expect(day(r.topic)).toBe('2026-03-08')
-    expect((await s.call('POST', '/api/reviews', review(t.id, 3, { reviewedAt: '2027-01-01T00:00:00Z' }))).body.error.code).toBe('future_review')
+  })
+  it('does not refuse a review because the clock of the device runs ahead', async () => {
+    const t = await create({ title: 'a' })
+    const r = await s.call('POST', '/api/reviews', review(t.id, 3, { reviewedAt: '2027-01-01T00:00:00Z' }))
+    expect([r.status, r.body.review.reviewedAt]).toEqual([201, '2026-03-02T08:00:00.000Z'])
   })
   it('puts the next review on the next free day when the FSRS day is full', async () => {
     await s.call('PATCH', '/api/settings', { maxReviewsPerDay: 1 })
